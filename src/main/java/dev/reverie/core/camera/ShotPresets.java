@@ -112,6 +112,70 @@ public final class ShotPresets {
                     path.addKeyframe(new Keyframe(s.duration * u, p, b0 + s.sweepDegrees * u, 85.0, s.fov));
                 }
             }
+            case LANDSCAPE_ESTABLISHING -> {
+                int n = 6;
+                for (int i = 0; i <= n; i++) {
+                    double u = (double) i / n;
+                    double r = MathUtil.lerp(s.distance, s.distance * 0.75, u);
+                    double h = MathUtil.lerp(s.height, s.height * 0.8, u);
+                    addAimed(path, s.duration * u, orbitPos(focus, b0 + s.sweepDegrees * u, r, h), focus, s.fov);
+                }
+            }
+            case PLAYER_TRACKING -> {
+                Vec3d walk = Vec3d.fromRotation(b0, 0.0);
+                Vec3d side = Vec3d.fromRotation(b0 + 90.0, 0.0);
+                int n = 5;
+                for (int i = 0; i <= n; i++) {
+                    double u = (double) i / n;
+                    Vec3d p = focus.add(side.scale(s.distance)).add(walk.scale(-s.distance * 0.8 + s.distance * 1.6 * u))
+                            .add(0.0, s.height - ctx.lookHeight(), 0.0);
+                    addAimed(path, s.duration * u, p, focus, s.fov);
+                }
+            }
+            case FOREGROUND_PARALLAX -> {
+                Vec3d back = Vec3d.fromRotation(b0, 0.0).scale(-s.distance);
+                Vec3d right = Vec3d.fromRotation(b0 + 90.0, 0.0);
+                double travel = s.distance * 0.9;
+                int n = 6;
+                for (int i = 0; i <= n; i++) {
+                    double u = (double) i / n;
+                    Vec3d p = focus.add(back).add(right.scale(-travel / 2.0 + travel * u)).add(0.0, s.height, 0.0);
+                    addAimed(path, s.duration * u, p, focus, s.fov);
+                }
+            }
+            case SILHOUETTE -> {
+                aimsAtSubject = false;
+                Vec3d target = focus.add(0.0, 2.5, 0.0);
+                int n = 5;
+                for (int i = 0; i <= n; i++) {
+                    double u = (double) i / n;
+                    double r = MathUtil.lerp(s.distance, s.distance * 0.75, u);
+                    addAimed(path, s.duration * u, orbitPos(focus, b0, r, s.height), target, s.fov);
+                }
+            }
+            case CLOSE -> {
+                int n = 5;
+                for (int i = 0; i <= n; i++) {
+                    double u = (double) i / n;
+                    double fov = MathUtil.lerp(s.fov, s.fov * 0.9, u);
+                    addAimed(path, s.duration * u, orbitPos(focus, b0 + s.sweepDegrees * u, s.distance, s.height), focus, fov);
+                }
+            }
+            case GROUP -> {
+                int n = Math.max(6, (int) Math.ceil(Math.abs(s.sweepDegrees) / 30.0) + 1);
+                for (int i = 0; i <= n; i++) {
+                    double u = (double) i / n;
+                    addAimed(path, s.duration * u, orbitPos(focus, b0 + s.sweepDegrees * u, s.distance, s.height), focus, s.fov);
+                }
+            }
+            case BUILDING_SHOWCASE -> {
+                int n = 8;
+                for (int i = 0; i <= n; i++) {
+                    double u = (double) i / n;
+                    double h = MathUtil.lerp(s.height * 0.5, s.height * 1.4, u);
+                    addAimed(path, s.duration * u, orbitPos(focus, b0 + s.sweepDegrees * u, s.distance, h), focus, s.fov);
+                }
+            }
             default -> throw new IllegalStateException("Unhandled generatable style " + style);
         }
 

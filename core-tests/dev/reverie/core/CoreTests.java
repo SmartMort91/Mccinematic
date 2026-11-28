@@ -11,6 +11,20 @@ import dev.reverie.core.camera.ShotPresets;
 import dev.reverie.core.camera.ShotSettings;
 import dev.reverie.core.camera.ShotStyle;
 import dev.reverie.core.camera.SubjectTracker;
+import dev.reverie.core.director.CinematicDirector;
+import dev.reverie.core.director.EditPlan;
+import dev.reverie.core.director.PathAvoidance;
+import dev.reverie.core.director.PlannedShot;
+import dev.reverie.core.director.RegenMode;
+import dev.reverie.core.director.ShotQuality;
+import dev.reverie.core.director.ShotRole;
+import dev.reverie.core.project.Marker;
+import dev.reverie.core.project.MarkerType;
+import dev.reverie.core.scene.Scene;
+import dev.reverie.core.scene.SceneAnalyzer;
+import dev.reverie.core.scene.SceneType;
+import dev.reverie.core.scene.SubjectInfo;
+import dev.reverie.core.world.TerrainGrid;
 import dev.reverie.core.project.AutosaveService;
 import dev.reverie.core.project.PlayerRole;
 import dev.reverie.core.project.Project;
@@ -111,6 +125,7 @@ public final class CoreTests {
         recoveryTests();
         autosaveTests();
         schedulerTests();
+        phase2Tests();
         purityTests();
 
         System.out.println();
@@ -439,7 +454,7 @@ public final class CoreTests {
             eq(ShotSettings.MIN_DURATION, s.duration, "duration clamp");
             eq(ShotSettings.MAX_FOV, s.fov, "fov clamp");
             try {
-                ShotPresets.generate(ShotStyle.SILHOUETTE, new ShotSettings(), ctx(false), "x");
+                ShotPresets.generate(ShotStyle.WALKTHROUGH, new ShotSettings(), ctx(false), "x");
                 throw new AssertionError("generated an unsupported style");
             } catch (IllegalArgumentException expected) {
                 // good
@@ -1205,6 +1220,295 @@ public final class CoreTests {
                     }
                 }
             }
+        });
+    }
+
+    // ------------------------------------------------------------------ Phase 2
+
+    /** 64x64 grid, step 3: flat land at y=64, a mountain, a lake, a forest. */
+    private static TerrainGrid testTerrain() {
+        TerrainGrid g = new TerrainGrid(-96, -96, 3, 64, 64);
+        for (int iz = 0; iz < 64; iz++) {
+            for (int ix = 0; ix < 64; ix++) {
+                double x = g.worldX(ix);
+                double z = g.worldZ(iz);
+                int h = 64;
+                TerrainGrid.Surface s = TerrainGrid.Surface.GROUND;
+                double dm = Math.sqrt((x - 40) * (x - 40) + (z + 30) * (z + 30));
+                if (dm < 30) {
+                    h = 64 + (int) Math.round(45 * (1 - dm / 30.0));
+                }
+                if (x < -40 && z > 20) {
+                    h = 62;
+                    s = TerrainGrid.Surface.WATER;
+                }
+                if (x > -30 && x < 10 && z > 30 && z < 80) {
+                    s = TerrainGrid.Surface.FOLIAGE;
+                    h = 70;
+                }
+                g.set(ix, iz, h, s);
+            }
+        }
+        return g;
+    }
+
+    private static CinematicDirector.Context directorCtx(TerrainGrid g, List<Scene> scenes, List<ShotStyle> styles,
+                                                         List<Marker> markers) {
+        Map<String, Marker> byId = new java.util.HashMap<>();
+        for (Marker m : markers) {
+            byId.put(m.id(), m);
+        }
+        return new CinematicDirector.Context(g, scenes, new java.util.LinkedHashSet<>(styles),
+                ShotSettings::defaultsFor, byId, new Vec3d(0, 70, 0), 10.0, 6000);
+    }
+
+    private static List<ShotStyle> landscapeStyles() {
+        return List.of(ShotStyle.AERIAL_REVEAL, ShotStyle.LANDSCAPE_ESTABLISHING, ShotStyle.ORBIT, ShotStyle.DOLLY,
+                ShotStyle.CRANE, ShotStyle.SLOW_ZOOM, ShotStyle.CINEMATIC_PAN, ShotStyle.FLYOVER);
+    }
+
+    /** Content of a plan without the random ids and timestamps. */
+    private static String planSignature(EditPlan plan) {
+        StringBuilder sb = new StringBuilder();
+        for (PlannedShot s : plan.shots()) {
+            sb.append(s.role()).append(s.style()).append(s.scene().id()).append(s.bearing()).append(s.duration())
+                    .append(s.path().keyframes()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static void phase2Tests() {
+        System.out.println("[phase 2: world analysis + director]");
+        TerrainGrid grid = testTerrain();
+        Vec3d origin = new Vec3d(0, 70, 0);
+
+        test("terrain grid: ground height, blocking, line of sight, raycast", () -> {
+            near(64.0, grid.groundAt(0, 0), 0.5, "flat ground");
+            check(Double.isNaN(grid.groundAt(5000, 5000)), "unknown outside grid");
+            check(grid.blocked(new Vec3d(0, 60, 0), 1.0), "below ground is blocked");
+            check(!grid.blocked(new Vec3d(0, 80, 0), 1.0), "above ground is clear");
+            check(grid.lineClear(new Vec3d(-80, 120, 0), new Vec3d(0, 120, 0), 1.0), "high line clear");
+            check(!grid.lineClear(new Vec3d(0, 70, -30), new Vec3d(80, 70, -30), 1.0), "line through mountain blocked");
+            Vec3d hit = grid.raycast(new Vec3d(0, 70, 0), Vec3d.fromRotation(0, 30), 100);
+            check(hit != null && hit.y() <= 70, "ray looking down hits ground");
+            check(grid.raycast(new Vec3d(0, 70, 0), Vec3d.fromRotation(0, -30), 100) == null, "ray looking up misses");
+        });
+
+        test("scene analysis finds peak, water, forest; markers and players become scenes", () -> {
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, List.of(), List.of());
+            boolean peak = false;
+            boolean water = false;
+            boolean forest = false;
+            for (Scene s : scenes) {
+                peak |= s.type() == SceneType.PEAK || s.type() == SceneType.CLIFF;
+                water |= s.type() == SceneType.WATER || s.type() == SceneType.SHORE;
+                forest |= s.type() == SceneType.FOREST;
+            }
+            check(peak, "mountain found");
+            check(water, "lake found");
+            check(forest, "forest found");
+            for (int i = 1; i < scenes.size(); i++) {
+                check(scenes.get(i - 1).interest() >= scenes.get(i).interest(), "sorted by interest");
+            }
+            Marker on = new Marker("Spot", MarkerType.SCENIC, new Vec3d(0, 70, 0), 0, 5);
+            Marker off = new Marker("Off", MarkerType.SCENIC, new Vec3d(10, 70, 0), 0, 5);
+            off.setEnabled(false);
+            List<SubjectInfo> players = List.of(
+                    new SubjectInfo("a", "Alex", new Vec3d(5, 64, 5), PlayerRole.FEATURED),
+                    new SubjectInfo("b", "Sam", new Vec3d(9, 64, 5), PlayerRole.SECONDARY),
+                    new SubjectInfo("c", "Ignored", new Vec3d(0, 64, 9), PlayerRole.IGNORE));
+            List<Scene> all = SceneAnalyzer.analyze(grid, origin, players, List.of(on, off));
+            long markerScenes = all.stream().filter(s -> s.type() == SceneType.MARKER).count();
+            long playerScenes = all.stream().filter(s -> s.type() == SceneType.PLAYER).count();
+            eq(1L, markerScenes, "only the enabled marker");
+            eq(2L, playerScenes, "ignored player excluded");
+            check(all.stream().anyMatch(s -> s.type() == SceneType.GROUP), "group scene for 2+ players");
+            check(all.get(0).type() == SceneType.MARKER, "marker outranks natural scenes");
+        });
+
+        test("all generatable styles generate valid paths in scenes with obstacles", () -> {
+            for (ShotStyle style : ShotStyle.generatableStyles()) {
+                ShotSettings s = ShotSettings.defaultsFor(style);
+                CameraPath p = ShotPresets.generate(style, s, ctx(false), "t");
+                check(p.size() >= 3, style + " keyframes");
+                CameraPath lifted = PathAvoidance.lift(p, grid, new Vec3d(0, 70, 0));
+                check(PathAvoidance.worstDeficit(lifted, grid) < 0.01, style + " still below terrain after avoidance");
+            }
+            check(ShotStyle.generatableStyles().length >= 15, "phase 2 styles registered");
+        });
+
+        test("obstacle avoidance lifts a path that runs through a mountain", () -> {
+            CameraPath p = new CameraPath("low");
+            p.addKeyframe(new Keyframe(0, new Vec3d(40, 70, -60), 0, 0, 70));
+            p.addKeyframe(new Keyframe(4, new Vec3d(40, 70, -30), 0, 0, 70));
+            p.addKeyframe(new Keyframe(8, new Vec3d(40, 70, 0), 0, 0, 70));
+            check(PathAvoidance.worstDeficit(p, grid) > 5, "test path really goes through the mountain");
+            CameraPath fixed = PathAvoidance.lift(p, grid, null);
+            check(PathAvoidance.worstDeficit(fixed, grid) < 0.01, "lifted clear");
+            eq(p.keyframes().get(1).pos().y(), 70.0, "input is not modified");
+        });
+
+        test("quality: smooth + clear beats jerky + buried; scores are internal only", () -> {
+            Vec3d focus = new Vec3d(0, 66, 20);
+            ShotSettings os = ShotSettings.defaultsFor(ShotStyle.ORBIT);
+            ShotContext c = new ShotContext(new Vec3d(0, 64, 20), 2, origin, 0, 10, null, null);
+            CameraPath good = ShotPresets.generate(ShotStyle.ORBIT, os, c, "g");
+            CameraPath jerky = new CameraPath("j");
+            for (int i = 0; i < 8; i++) {
+                jerky.addKeyframe(new Keyframe(i * 0.5, new Vec3d(i % 2 == 0 ? -40 : 40, 50, 20), i % 2 == 0 ? 90 : -90, 0, 70));
+            }
+            ShotQuality.Evaluation eg = ShotQuality.evaluate(good, ShotStyle.ORBIT, focus, 4, "s", 0, grid, 6000,
+                    java.util.Set.of(ShotStyle.ORBIT), null, List.of());
+            ShotQuality.Evaluation ej = ShotQuality.evaluate(jerky, ShotStyle.ORBIT, focus, 4, "s", 0, grid, 6000,
+                    java.util.Set.of(ShotStyle.ORBIT), null, List.of());
+            check(eg.total() > ej.total() + 0.15, "good " + eg.total() + " vs jerky " + ej.total());
+            check(ej.smoothness() < eg.smoothness(), "jerky is less smooth");
+            check(ej.obstruction() < eg.obstruction(), "buried path is more obstructed");
+            ShotQuality.Evaluation rep = ShotQuality.evaluate(good, ShotStyle.ORBIT, focus, 4, "s", 0, grid, 6000,
+                    java.util.Set.of(ShotStyle.ORBIT), null, List.of(new ShotQuality.Used(ShotStyle.ORBIT, "s", 5)));
+            check(rep.variety() < eg.variety(), "repeating style/scene/angle lowers variety");
+        });
+
+        test("director: multiple selected styles combine into one edit with an arc", () -> {
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, List.of(), List.of());
+            CinematicDirector.Context ctx = directorCtx(grid, scenes, landscapeStyles(), List.of());
+            EditPlan plan = CinematicDirector.generate(ctx, 60, 42L, () -> false);
+            check(plan.shots().size() >= 5, "enough shots: " + plan.shots().size());
+            eq(ShotRole.INTRO, plan.shots().get(0).role(), "first is intro");
+            eq(ShotRole.OUTRO, plan.shots().get(plan.shots().size() - 1).role(), "last is outro");
+            check(plan.shots().stream().anyMatch(s -> s.role() == ShotRole.CLIMAX), "has a climax");
+            java.util.Set<ShotStyle> used = new java.util.HashSet<>();
+            for (int i = 0; i < plan.shots().size(); i++) {
+                PlannedShot sh = plan.shots().get(i);
+                used.add(sh.style());
+                check(landscapeStyles().contains(sh.style()), "only selected styles: " + sh.style());
+                check(sh.path() != null && sh.path().size() >= 2, "has a path");
+                near(sh.duration(), sh.path().duration(), 1e-6, "path length matches shot duration");
+                if (i > 0) {
+                    check(sh.style() != plan.shots().get(i - 1).style() || sh.scene() != plan.shots().get(i - 1).scene(),
+                            "no identical neighbours");
+                }
+                check(PathAvoidance.worstDeficit(sh.path(), grid) < 0.05, "shot " + i + " stays above terrain");
+            }
+            check(used.size() >= 4, "variety: " + used);
+            check(Math.abs(plan.totalDuration() - 60) <= 12, "total near target: " + plan.totalDuration());
+        });
+
+        test("director is deterministic per seed and varies across seeds", () -> {
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, List.of(), List.of());
+            CinematicDirector.Context ctx = directorCtx(grid, scenes, landscapeStyles(), List.of());
+            String a = planSignature(CinematicDirector.generate(ctx, 40, 7L, () -> false));
+            String b = planSignature(CinematicDirector.generate(ctx, 40, 7L, () -> false));
+            String c = planSignature(CinematicDirector.generate(ctx, 40, 8L, () -> false));
+            check(a.equals(b), "same seed same edit");
+            check(!a.equals(c), "different seed different edit");
+        });
+
+        test("selected style set controls generation", () -> {
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, List.of(), List.of());
+            EditPlan only = CinematicDirector.generate(directorCtx(grid, scenes, List.of(ShotStyle.ORBIT), List.of()),
+                    40, 1L, () -> false);
+            for (PlannedShot s : only.shots()) {
+                eq(ShotStyle.ORBIT, s.style(), "only orbit selected");
+            }
+            boolean threw = false;
+            try {
+                CinematicDirector.generate(directorCtx(grid, scenes, List.of(), List.of()), 40, 1L, () -> false);
+            } catch (IllegalStateException e) {
+                threw = true;
+            }
+            check(threw, "no styles -> clear error");
+        });
+
+        test("location markers are used: opening marker opens, ending marker closes", () -> {
+            Marker open = new Marker("Gate", MarkerType.OPENING_SHOT, new Vec3d(-60, 70, -20), 90, 5);
+            Marker end = new Marker("Tower", MarkerType.ENDING_SHOT, new Vec3d(60, 70, 40), 200, 5);
+            Marker skip = new Marker("Skip", MarkerType.SCENIC, new Vec3d(0, 70, 60), 0, 5);
+            skip.setEnabled(false);
+            List<Marker> markers = List.of(open, end, skip);
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, List.of(), markers);
+            EditPlan plan = CinematicDirector.generate(directorCtx(grid, scenes, landscapeStyles(), markers), 60, 3L, () -> false);
+            eq(open.id(), plan.shots().get(0).scene().markerId(), "opening marker first");
+            eq(end.id(), plan.shots().get(plan.shots().size() - 1).scene().markerId(), "ending marker last");
+            for (PlannedShot s : plan.shots()) {
+                check(!skip.id().equals(s.scene().markerId()), "excluded marker never used");
+            }
+        });
+
+        test("player tracking: player styles target the selected player and carry a live subject", () -> {
+            List<SubjectInfo> players = List.of(new SubjectInfo("uuid-1", "Alex", new Vec3d(5, 64, 5), PlayerRole.FEATURED));
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, players, List.of());
+            EditPlan plan = CinematicDirector.generate(
+                    directorCtx(grid, scenes, List.of(ShotStyle.PLAYER_TRACKING, ShotStyle.CLOSE), List.of()), 30, 5L, () -> false);
+            for (PlannedShot s : plan.shots()) {
+                eq(SceneType.PLAYER, s.scene().type(), "player scene");
+                eq("uuid-1", s.path().subject().playerUuid(), "path tracks the player");
+                check(s.path().subject().follow(), "follows live");
+            }
+        });
+
+        test("single-shot regeneration: every mode adds a take, keeps duration, leaves neighbours untouched", () -> {
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, List.of(), List.of());
+            CinematicDirector.Context ctx = directorCtx(grid, scenes, landscapeStyles(), List.of());
+            for (RegenMode mode : RegenMode.values()) {
+                EditPlan plan = CinematicDirector.generate(ctx, 48, 11L, () -> false);
+                String before0 = Json.write(plan.shots().get(0).toJson());
+                String before2 = Json.write(plan.shots().get(2).toJson());
+                PlannedShot target = plan.shots().get(1);
+                double dur = target.duration();
+                ShotRole role = target.role();
+                int versions = target.versions().size();
+                CinematicDirector.regenerate(ctx, plan, 1, mode, 99L);
+                eq(versions + 1, target.versions().size(), mode + " adds a take");
+                eq(versions, target.activeIndex(), mode + " new take active");
+                near(dur, target.duration(), 1e-9, mode + " keeps duration");
+                near(dur, target.path().duration(), 1e-6, mode + " path matches duration");
+                eq(role, target.role(), mode + " keeps role");
+                eq(before0, Json.write(plan.shots().get(0).toJson()), mode + " leaves previous shot");
+                eq(before2, Json.write(plan.shots().get(2).toJson()), mode + " leaves next shot");
+                check(!Json.write(target.versions().get(0).path().toJson()).equals(Json.write(target.path().toJson())),
+                        mode + " produced a different path");
+                target.setActive(0);
+                eq(0, target.activeIndex(), "can switch back to the earlier take");
+                target.keepOnlyActive();
+                eq(1, target.versions().size(), "keep one take");
+            }
+        });
+
+        test("project round-trips markers and the edit plan; scores are never saved", () -> {
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, List.of(), List.of());
+            CinematicDirector.Context ctx = directorCtx(grid, scenes, landscapeStyles(), List.of());
+            Project p = new Project("P2");
+            Marker m = p.addMarker(new Marker("View", MarkerType.BEST_VIEWPOINT, new Vec3d(1, 2, 3), 45, -5));
+            m.setPriority(5);
+            m.setPreferredStyle(ShotStyle.ORBIT);
+            m.setEnabled(false);
+            p.setEdit(CinematicDirector.generate(ctx, 32, 2L, () -> false));
+            String json = Json.write(p.toJson());
+            Project q = Project.fromJson(Json.asMap(Json.parse(json)));
+            eq(1, q.markers().size(), "marker saved");
+            Marker r = q.markers().get(0);
+            eq(MarkerType.BEST_VIEWPOINT, r.type(), "marker type");
+            eq(5, r.priority(), "priority");
+            check(!r.enabled(), "enabled flag");
+            eq(ShotStyle.ORBIT, r.preferredStyle(), "preferred style");
+            check(q.edit() != null && q.edit().shots().size() == p.edit().shots().size(), "edit saved");
+            eq(Json.write(p.edit().toJson()), Json.write(q.edit().toJson()), "edit identical after round trip");
+            String lower = json.toLowerCase();
+            check(!lower.contains("score") && !lower.contains("quality") && !lower.contains("evaluation"),
+                    "internal evaluations are not persisted");
+            check(q.removeMarker(r.id()) && q.markers().isEmpty(), "remove marker");
+        });
+
+        test("director can be cancelled", () -> {
+            List<Scene> scenes = SceneAnalyzer.analyze(grid, origin, List.of(), List.of());
+            boolean cancelled = false;
+            try {
+                CinematicDirector.generate(directorCtx(grid, scenes, landscapeStyles(), List.of()), 60, 1L, () -> true);
+            } catch (CinematicDirector.CancellationRequested e) {
+                cancelled = true;
+            }
+            check(cancelled, "cancellation honoured");
         });
     }
 }

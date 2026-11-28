@@ -164,6 +164,18 @@ final class SettingsPage extends Page {
                     ui.rebuild();
                 });
         ry += row;
+        ui.stepper(rx, ry, colW, "Scan speed (columns/tick)", String.valueOf(s.scanColumnsPerTick), 56,
+                () -> {
+                    s.scanColumnsPerTick = MathUtil.clamp(s.scanColumnsPerTick - 100, 100, 4000);
+                    rt.settingsChanged();
+                    ui.rebuild();
+                },
+                () -> {
+                    s.scanColumnsPerTick = MathUtil.clamp(s.scanColumnsPerTick + 100, 100, 4000);
+                    rt.settingsChanged();
+                    ui.rebuild();
+                });
+        ry += row;
         var sched = rt.scheduler();
         ui.label("Running " + sched.activeTasks().size() + ", queued " + sched.queuedCount()
                 + ", threads " + sched.threadCount(), rx, ry, Theme.MUTED);

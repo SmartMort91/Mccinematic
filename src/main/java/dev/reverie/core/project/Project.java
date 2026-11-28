@@ -3,6 +3,7 @@ package dev.reverie.core.project;
 import dev.reverie.core.camera.CameraPath;
 import dev.reverie.core.camera.ShotSettings;
 import dev.reverie.core.camera.ShotStyle;
+import dev.reverie.core.director.EditPlan;
 import dev.reverie.core.util.Json;
 import dev.reverie.core.world.WorldOverride;
 
@@ -39,6 +40,8 @@ public final class Project {
     private final List<CameraPath> paths = new ArrayList<>();
     private final Map<String, Object> extra = new LinkedHashMap<>();
     private WorldOverride world = new WorldOverride();
+    private final List<Marker> markers = new ArrayList<>();
+    private EditPlan edit;
 
     public Project(String name) {
         this(UUID.randomUUID().toString(), name, System.currentTimeMillis());
@@ -133,6 +136,64 @@ public final class Project {
 
     public void setShotSettings(ShotStyle style, ShotSettings settings) {
         shotSettings.put(style, settings.copy().clamped());
+        touch();
+    }
+
+    // ---- cinematic location markers
+
+    public List<Marker> markers() {
+        return Collections.unmodifiableList(markers);
+    }
+
+    public Marker marker(String id) {
+        for (Marker m : markers) {
+            if (m.id().equals(id)) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    public Marker addMarker(Marker m) {
+        markers.add(m);
+        touch();
+        return m;
+    }
+
+    public boolean removeMarker(String id) {
+        boolean removed = markers.removeIf(m -> m.id().equals(id));
+        if (removed) {
+            touch();
+        }
+        return removed;
+    }
+
+    public String uniqueMarkerName(String base) {
+        String candidate = base;
+        int n = 2;
+        while (true) {
+            boolean taken = false;
+            for (Marker m : markers) {
+                if (m.name().equalsIgnoreCase(candidate)) {
+                    taken = true;
+                }
+            }
+            if (!taken) {
+                return candidate;
+            }
+            candidate = base + " " + n++;
+        }
+    }
+
+    // ---- generated edit
+
+    /** The generated shot sequence, or null if none has been generated yet. */
+    public EditPlan edit() {
+        return edit;
+    }
+
+    public void setEdit(EditPlan edit) {
+        this.edit = edit;
         touch();
     }
 
@@ -233,6 +294,14 @@ public final class Project {
         }
         m.put("cameraPaths", cp);
         m.put("world", world.toJson());
+        List<Object> mk = new ArrayList<>();
+        for (Marker k : markers) {
+            mk.add(k.toJson());
+        }
+        m.put("markers", mk);
+        if (edit != null) {
+            m.put("edit", edit.toJson());
+        }
         if (activePathId != null) {
             m.put("activePathId", activePathId);
         }
@@ -251,6 +320,7 @@ public final class Project {
         m.put("minecraftVersion", minecraftVersion);
         m.put("pathCount", paths.size());
         m.put("playerCount", players.size());
+        m.put("markerCount", markers.size());
         return m;
     }
 
@@ -304,6 +374,13 @@ public final class Project {
         }
         p.setActivePath(Json.str(m, "activePathId", null));
         p.world = WorldOverride.fromJson(Json.obj(m, "world"));
+        for (Object o : Json.list(m, "markers")) {
+            Marker k = Marker.fromJson(o);
+            if (k != null) {
+                p.markers.add(k);
+            }
+        }
+        p.edit = EditPlan.fromJson(Json.obj(m, "edit"));
 
         for (Map.Entry<String, Object> e : m.entrySet()) {
             if (!KNOWN_KEYS.contains(e.getKey())) {
@@ -315,5 +392,5 @@ public final class Project {
 
     private static final java.util.Set<String> KNOWN_KEYS = java.util.Set.of(
             "schemaVersion", "id", "name", "createdAt", "modifiedAt", "modVersion", "minecraftVersion",
-            "players", "shotSettings", "cameraPaths", "activePathId", "world");
+            "players", "shotSettings", "cameraPaths", "activePathId", "world", "markers", "edit");
 }

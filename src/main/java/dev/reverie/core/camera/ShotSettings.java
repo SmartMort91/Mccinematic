@@ -116,6 +116,56 @@ public final class ShotSettings {
                 s.sweepDegrees = 40.0;
                 s.easing = Easing.EASE_OUT;
             }
+            case LANDSCAPE_ESTABLISHING -> {
+                s.distance = 38.0;
+                s.height = 20.0;
+                s.fov = 75.0;
+                s.duration = 9.0;
+                s.sweepDegrees = 20.0;
+                s.easing = Easing.EASE_IN_OUT;
+            }
+            case PLAYER_TRACKING -> {
+                s.distance = 5.0;
+                s.height = 1.6;
+                s.duration = 8.0;
+                s.easing = Easing.LINEAR;
+            }
+            case FOREGROUND_PARALLAX -> {
+                s.distance = 14.0;
+                s.height = 2.5;
+                s.fov = 62.0;
+                s.duration = 8.0;
+                s.easing = Easing.SINE_IN_OUT;
+            }
+            case SILHOUETTE -> {
+                s.distance = 16.0;
+                s.height = -0.5;
+                s.fov = 55.0;
+                s.duration = 8.0;
+                s.easing = Easing.EASE_IN_OUT;
+            }
+            case CLOSE -> {
+                s.distance = 4.0;
+                s.height = 1.4;
+                s.fov = 60.0;
+                s.duration = 7.0;
+                s.sweepDegrees = 50.0;
+                s.easing = Easing.SINE_IN_OUT;
+            }
+            case GROUP -> {
+                s.distance = 18.0;
+                s.height = 5.0;
+                s.duration = 10.0;
+                s.sweepDegrees = 90.0;
+                s.easing = Easing.SINE_IN_OUT;
+            }
+            case BUILDING_SHOWCASE -> {
+                s.distance = 28.0;
+                s.height = 12.0;
+                s.duration = 12.0;
+                s.sweepDegrees = 140.0;
+                s.easing = Easing.SINE_IN_OUT;
+            }
             default -> {
                 // styles without a generator keep the neutral defaults
             }

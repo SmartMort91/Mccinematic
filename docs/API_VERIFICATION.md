@@ -14,3 +14,8 @@ Loom 1.18.2 / Loader 0.19.5 / Fabric API 0.161.0+26.2 / Java 25 build setup; uno
 - HUD callback signature `(GuiGraphicsExtractor, DeltaTracker)`, `GuiGraphicsExtractor.guiWidth()/centeredText`, `Minecraft.font`
 - `KeyMapping.Category.register`, `InputConstants.KEY_F7..F10`, `AbstractButton.isHovered()`, `EditBox.getX/getY/getValue/setResponder/setMaxLength`
 Expect a few compile fixes on first build; each is a one-line change.
+
+## Added in Phase 2 (ASSUMED)
+- `ClientLevel.hasChunkAt(BlockPos)`, `getMinY()`, `getHeight(Heightmap.Types, int, int)`, `net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING`
+- `BlockState.getFluidState().isEmpty()`, `BlockState.is(BlockTags.LEAVES)`, `net.minecraft.tags.BlockTags`
+A failure in the scan is caught and shown as "Terrain scan failed: ..." in the Generate page; markers and players still work in that case only if the scan itself succeeds (a failed scan aborts the job).

@@ -47,6 +47,7 @@ public final class ReverieScreen extends Screen {
     private Page page;
     private boolean rebuildPending;
     private int seenListVersion = -1;
+    private Object seenKey;
 
     private int panelX;
     private int panelY;
@@ -84,6 +85,7 @@ public final class ReverieScreen extends Screen {
             case CAMERA -> new CameraPage(this);
             case PLAYERS -> new PlayersPage(this);
             case WORLD -> new WorldPage(this);
+            case LOCATIONS -> new LocationsPage(this);
             case SETTINGS -> new SettingsPage(this);
             default -> new PlannedPage(this, s);
         };
@@ -230,7 +232,10 @@ public final class ReverieScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         ReverieRuntime rt = ReverieRuntime.get();
         boolean listPage = section == Section.PROJECTS || section == Section.SETTINGS;
-        if (rebuildPending || (listPage && rt.listVersion() != seenListVersion)) {
+        Object key = page == null ? null : page.stateKey();
+        boolean keyChanged = !java.util.Objects.equals(key, seenKey);
+        if (rebuildPending || keyChanged || (listPage && rt.listVersion() != seenListVersion)) {
+            seenKey = key;
             seenListVersion = rt.listVersion();
             rebuildPending = false;
             rebuildAll();

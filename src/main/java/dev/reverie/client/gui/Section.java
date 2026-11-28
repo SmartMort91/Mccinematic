@@ -5,7 +5,7 @@ package dev.reverie.client.gui;
  * but open an honest "arrives in Phase N" page with no fake controls.
  */
 enum Section {
-    GENERATE("Generate", 2),
+    GENERATE("Generate", 0),
     PROJECTS("Projects", 0),
     MUSIC("Music", 3),
     CAMERA("Camera", 0),
@@ -13,7 +13,7 @@ enum Section {
     WORLD("World", 0),
     VISUALS("Visuals", 6),
     TYPOGRAPHY("Typography", 3),
-    LOCATIONS("Locations", 2),
+    LOCATIONS("Locations", 0),
     TIMELINE("Timeline", 4),
     EXPORT("Export", 5),
     SETTINGS("Settings", 0);

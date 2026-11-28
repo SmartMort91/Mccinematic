@@ -1,15 +1,15 @@
 # REVERIE
 
-Client-side automated cinematic editor for Minecraft (Fabric, 26.2). **Status: Phase 1 of 6** - see `docs/PHASE1_REPORT.md`.
+Client-side automated cinematic editor for Minecraft (Fabric, 26.2). **Status: Phase 2 of 6** - see `docs/PHASE1_REPORT.md`, `docs/PHASE2_REPORT.md`.
 
 ## Build
 - JDK 25, then `./gradlew build` (jar in `build/libs/`). Run with `./gradlew runClient`.
-- Core logic tests (no Minecraft needed, JDK 21+): `bash scripts/test-core.sh` (61 tests).
+- Core logic tests (no Minecraft needed, JDK 21+): `bash scripts/test-core.sh` (74 tests).
 
 ## Use
 - **F7** open the studio window - **F8** freecam - **F9** add keyframe - **F10** play/stop path (all rebindable).
 - Freecam: your normal movement keys (jump/sneak = up/down, sprint = faster), mouse look, scroll changes speed.
-- Sections available now: Projects, Camera, Players, World (time + weather), Settings. Others are listed but marked with the phase that delivers them.
+- Sections available now: Generate, Projects, Camera, Players, World (time + weather), Locations, Settings. Others are listed but marked with the phase that delivers them.
 - Projects live in `<game dir>/REVERIE/` by default.
 
 ## Layout

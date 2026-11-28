@@ -1,6 +1,9 @@
 package dev.reverie.client;
 
 import dev.reverie.client.camera.CameraController;
+import dev.reverie.client.director.DirectorService;
+import dev.reverie.core.project.Marker;
+import dev.reverie.core.project.MarkerType;
 import dev.reverie.client.world.PlayerLookup;
 import dev.reverie.client.world.WorldController;
 import dev.reverie.core.camera.CameraPath;
@@ -63,6 +66,7 @@ public final class ReverieRuntime {
     private final Path defaultRoot = FabricLoader.getInstance().getGameDir().resolve("REVERIE");
     private final SettingsStore settingsStore;
     private final MainThreadExecutor main = new MainThreadExecutor();
+    private final DirectorService director = new DirectorService(this);
     private ReverieSettings settings;
     private ProjectStore store;
     private TaskScheduler scheduler;
@@ -122,6 +126,14 @@ public final class ReverieRuntime {
 
     public ReverieSettings settings() {
         return settings;
+    }
+
+    public DirectorService director() {
+        return director;
+    }
+
+    public MainThreadExecutor mainExecutor() {
+        return main;
     }
 
     public ProjectStore store() {
@@ -579,6 +591,26 @@ public final class ReverieRuntime {
         markDirty();
         toast("Generated \"" + path.name() + "\"");
         return path;
+    }
+
+    // ------------------------------------------------------------------ location markers
+
+    /** Saves the current camera position and view direction as a cinematic location marker. */
+    public Marker addMarker(Minecraft mc, MarkerType type) {
+        if (active == null) {
+            toast("Open or create a project first");
+            return null;
+        }
+        CameraSample pose = CameraController.currentPose(mc);
+        if (pose == null) {
+            toast("Join a world first");
+            return null;
+        }
+        Marker m = active.addMarker(new Marker(active.uniqueMarkerName(type.label()), type, pose.pos(),
+                pose.yaw(), pose.pitch()));
+        markDirty();
+        toast("Saved marker \"" + m.name() + "\"");
+        return m;
     }
 
     // ------------------------------------------------------------------ util

@@ -47,6 +47,7 @@ public final class ReverieClient implements ClientModInitializer {
         }
 
         CameraController.tick(mc);
+        rt.director().tick(mc);
         WorldController.tick(mc);
         rt.tick();
     }
